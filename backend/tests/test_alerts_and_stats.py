@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from app import main, push
 from app.aqi_client import AirQualityError
 from app.models import AlertHistory, Device, utcnow
+from app.store import SqlStore
 
 client = TestClient(main.app)
 SECRET = {"X-Alert-Secret": "right"}
@@ -58,7 +59,7 @@ def test_alert_check_does_not_repeat_notifications(db_session, monkeypatch):
     sent = []
     monkeypatch.setattr(push, "fetch_observations", fake_aqi({1.0: 180}))
     monkeypatch.setattr(push, "send_expo_push", lambda *args: sent.append(args))
-    push.run_alert_check(db_session)
+    push.run_alert_check(SqlStore(db_session))
     assert sent == []
 
 
@@ -70,7 +71,7 @@ def test_failed_push_is_retried_next_run(db_session, monkeypatch):
         raise push.PushError("Expo down")
 
     monkeypatch.setattr(push, "send_expo_push", fail)
-    summary = push.run_alert_check(db_session)
+    summary = push.run_alert_check(SqlStore(db_session))
     assert summary["push_failures"] == 1
     assert device.last_notified_risk_level is None  # so the next run sends it again
 
@@ -83,7 +84,7 @@ def test_device_removed_when_expo_says_not_registered(db_session, monkeypatch):
         raise push.DeviceNotRegistered("DeviceNotRegistered")
 
     monkeypatch.setattr(push, "send_expo_push", gone)
-    assert push.run_alert_check(db_session)["removed"] == 1
+    assert push.run_alert_check(SqlStore(db_session))["removed"] == 1
     assert db_session.query(Device).count() == 0
 
 
@@ -123,7 +124,7 @@ def test_old_history_is_pruned(db_session, monkeypatch):
         )
     )
     db_session.commit()
-    push.run_alert_check(db_session)
+    push.run_alert_check(SqlStore(db_session))
     assert db_session.query(AlertHistory).count() == 0
 
 

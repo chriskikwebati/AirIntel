@@ -161,6 +161,14 @@ Failures print the HTTP status and request ID, so you can find the matching logs
 
 ## Tests
 
+AWS infrastructure (checks the synthesized CloudFormation template):
+
+```
+cd infra
+pip install -r requirements.txt
+python -m pytest tests
+```
+
 Backend:
 
 ```
@@ -169,7 +177,7 @@ pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-The tests cover the AQI-to-risk mapping, the retry and fallback logic, the API responses, input validation, rate limiting, the alert secret, push notification handling, the stats SQL, and the migrations (including adopting the existing production table). They mock all network calls and use an in-memory database, so they run offline.
+The tests cover the AQI-to-risk mapping, the DynamoDB store and Lambda handlers (against [moto](https://github.com/getmoto/moto)'s mock AWS), the retry and fallback logic, the API responses, input validation, rate limiting, the alert secret, push notification handling, the stats SQL, and the migrations (including adopting the existing production table). They mock all network calls and use an in-memory database, so they run offline.
 
 Web app:
 
@@ -179,6 +187,12 @@ npm test
 ```
 
 ## Deployment
+
+### AWS
+
+The whole app can run serverless on AWS: API Gateway and Lambda for the API, EventBridge Scheduler for the alert check, DynamoDB, S3 and CloudFront for the web app, Secrets Manager, and CloudWatch alarms. It's all defined with the AWS CDK in `infra/` and deployed from GitHub Actions through OIDC. See **[docs/AWS.md](docs/AWS.md)** for the architecture, costs, setup and the switch-over from Render.
+
+### Render
 
 The backend deploys to Render from `render.yaml` at the repo root. Pushing to `main` redeploys it. The same app also runs anywhere that runs containers, from `backend/Dockerfile`.
 
@@ -206,7 +220,8 @@ GitHub Actions workflows in `.github/workflows/`:
 
 | Workflow | When | What it does |
 |---|---|---|
-| `tests.yml` | Every push and pull request | Backend tests, Bandit and pip-audit security scans; web app lint, tests, build and npm audit; builds the Docker image and smoke-tests it against a real Postgres |
+| `tests.yml` | Every push and pull request | Backend tests, Bandit and pip-audit security scans; AWS stack tests and `cdk synth`; web app lint, tests, build and npm audit; builds the Docker image and smoke-tests it against a real Postgres |
+| `deploy-aws.yml` | Every push to `main` | Deploys to AWS (skipped until AWS is set up, see [docs/AWS.md](docs/AWS.md)) |
 | `health-check.yml` | Daily at 13:00 UTC | Checks the live backend returns a real risk assessment |
 | `alert-check.yml` | Every 30 minutes | Runs the push alert check |
 

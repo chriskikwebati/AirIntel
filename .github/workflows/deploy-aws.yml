@@ -1,0 +1,41 @@
+name: Deploy to AWS
+
+# Does nothing until the repository variable AWS_DEPLOY_ROLE_ARN is set (see docs/AWS.md),
+# so it's safe to merge before the AWS account exists.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  id-token: write  # lets the job get an OIDC token to sign in to AWS; no stored AWS keys
+
+concurrency:
+  group: deploy-aws
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: vars.AWS_DEPLOY_ROLE_ARN != ''
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version-file: backend/.python-version
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Sign in to AWS
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
+      - name: Deploy
+        env:
+          CDK_APPROVAL: never
+          ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
+        run: bash infra/deploy.sh

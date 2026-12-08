@@ -1,0 +1,9 @@
+{
+  "app": "python3 app.py",
+  "context": {
+    "githubRepo": "chriskikwebati/AirIntel",
+    "githubOidcProviderArn": "",
+    "monthlyBudgetUsd": 5,
+    "alertEmail": ""
+  }
+}

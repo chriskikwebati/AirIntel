@@ -11,17 +11,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
-from sqlalchemy.orm import Session
 
 from . import db as database
 from .aqi_client import AirQualityError, fetch_observations
-from .db import get_db
 from .logging_config import configure_logging, request_id_var
 from .migrate import upgrade_database
-from .models import Device
 from .push import run_alert_check
 from .risk import assess_asthma_risk
-from .stats import alert_stats
+from .store import get_store
 
 configure_logging()
 logger = logging.getLogger("airintel.api")
@@ -34,6 +31,7 @@ REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
 def behind_proxy():
     # Render sets RENDER and Cloud Run sets K_SERVICE; TRUST_PROXY overrides either way.
+    # On AWS this stays false: Mangum puts API Gateway's sourceIp in request.client.
     default = "true" if (os.getenv("RENDER") or os.getenv("K_SERVICE")) else "false"
     return os.getenv("TRUST_PROXY", default).lower() == "true"
 
@@ -156,31 +154,23 @@ class AlertUnregistration(BaseModel):
 
 @app.post("/api/alerts/register")
 @limiter.limit("10/minute")
-def register_alert(request: Request, body: AlertRegistration, db: Session = Depends(get_db)):
-    device = db.query(Device).filter(Device.push_token == body.push_token).first()
-    if device:
-        device.lat = body.lat
-        device.lon = body.lon
-    else:
-        device = Device(push_token=body.push_token, lat=body.lat, lon=body.lon)
-        db.add(device)
-    db.commit()
+def register_alert(request: Request, body: AlertRegistration, store=Depends(get_store)):
+    store.register_device(body.push_token, body.lat, body.lon)
     return {"status": "registered"}
 
 
 @app.post("/api/alerts/unregister")
 @limiter.limit("10/minute")
-def unregister_alert(request: Request, body: AlertUnregistration, db: Session = Depends(get_db)):
-    db.query(Device).filter(Device.push_token == body.push_token).delete()
-    db.commit()
+def unregister_alert(request: Request, body: AlertUnregistration, store=Depends(get_store)):
+    store.unregister_device(body.push_token)
     return {"status": "unregistered"}
 
 
 @app.post("/internal/alerts/check", dependencies=[Depends(require_alert_secret)])
-def check_alerts(db: Session = Depends(get_db)):
-    return {"status": "checked", **run_alert_check(db)}
+def check_alerts(store=Depends(get_store)):
+    return {"status": "checked", **run_alert_check(store)}
 
 
 @app.get("/internal/stats", dependencies=[Depends(require_alert_secret)])
-def get_stats(days: int = Query(7, ge=1, le=90), db: Session = Depends(get_db)):
-    return alert_stats(db, days)
+def get_stats(days: int = Query(7, ge=1, le=90), store=Depends(get_store)):
+    return store.stats(days)

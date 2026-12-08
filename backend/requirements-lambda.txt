@@ -1,0 +1,4 @@
+# Extra packages for the AWS Lambda build (infra/build_lambda.sh), on top of requirements.txt.
+# The build leaves out uvicorn and psycopg2: Lambda doesn't need a web server or Postgres driver.
+# boto3 is already part of the Lambda Python runtime.
+mangum==0.22.0

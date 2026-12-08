@@ -25,7 +25,29 @@ jobs:
       - name: Static security analysis (Bandit)
         run: bandit -q -r app migrations scripts
       - name: Known vulnerabilities in dependencies (pip-audit)
-        run: pip-audit -r requirements.txt
+        run: pip-audit -r requirements.txt -r requirements-lambda.txt
+
+  infra:
+    name: AWS infrastructure (CDK)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version-file: backend/.python-version
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: pip install -r infra/requirements.txt
+      - name: Stack tests
+        working-directory: infra
+        run: python -m pytest -q tests
+      - name: Build the Lambda bundle and synthesize the template
+        run: |
+          bash infra/build_lambda.sh
+          cd infra && npx --yes aws-cdk@2.1149.0 synth -q
+        env:
+          CDK_DEFAULT_REGION: us-east-1
 
   frontend:
     name: Web app lint, tests and build

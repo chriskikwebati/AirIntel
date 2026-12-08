@@ -26,6 +26,14 @@ If you find a security issue, please don't open a public issue. Use GitHub's **R
 **Runtime**
 - The Docker image runs as an unprivileged user, not root.
 
+**On AWS** (see [docs/AWS.md](docs/AWS.md))
+- Secrets live in AWS Secrets Manager and are read at startup; the alert secret is generated, so no one ever types or sees it.
+- Each Lambda function's IAM role allows only the table operations it uses.
+- The alert check is triggered by EventBridge Scheduler directly, not over HTTP.
+- GitHub Actions deploys through OIDC with short-lived credentials. No AWS access keys exist, and the deploy role only trusts this repository's `main` branch.
+- API Gateway caps the total request rate, on top of the app's per-IP limits, so a flood of requests can't run up the bill.
+- The web app bucket is private and served only through CloudFront over HTTPS.
+
 **Data kept**
 - Alert history is deleted after 90 days. Devices that Expo reports as unregistered are deleted automatically.
 

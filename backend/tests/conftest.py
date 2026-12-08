@@ -11,6 +11,7 @@ from sqlalchemy.pool import StaticPool  # noqa: E402
 
 from app import main  # noqa: E402
 from app.db import Base, get_db  # noqa: E402
+from app.store import SqlStore, get_store  # noqa: E402
 
 VALID_TOKEN = "ExponentPushToken[abc123]"
 
@@ -38,7 +39,9 @@ def db_session():
         yield session
 
     main.app.dependency_overrides[get_db] = override_get_db
+    main.app.dependency_overrides[get_store] = lambda: SqlStore(session)
     yield session
     main.app.dependency_overrides.pop(get_db, None)
+    main.app.dependency_overrides.pop(get_store, None)
     session.close()
     engine.dispose()

@@ -2,10 +2,9 @@ import logging
 from datetime import timedelta
 
 import requests
-from sqlalchemy.orm import Session
 
 from .aqi_client import AirQualityError, fetch_observations
-from .models import AlertHistory, Device, utcnow
+from .models import utcnow
 from .risk import assess_asthma_risk
 
 logger = logging.getLogger(__name__)
@@ -42,10 +41,11 @@ def send_expo_push(push_token, title, body):
         raise PushError(data.get("message", "Expo push failed"))
 
 
-def run_alert_check(db: Session):
+def run_alert_check(store):
+    """Check every registered device and push an alert when its air turns risky. See app/store.py."""
     summary = {"devices": 0, "checked": 0, "notified": 0, "aqi_failures": 0, "push_failures": 0, "removed": 0}
 
-    for device in db.query(Device).all():
+    for device in store.list_devices():
         summary["devices"] += 1
         try:
             observations = fetch_observations(device.lat, device.lon)
@@ -71,7 +71,7 @@ def run_alert_check(db: Session):
             except DeviceNotRegistered:
                 summary["removed"] += 1
                 logger.info("Removing unregistered device", extra={"fields": {"device_id": device.id}})
-                db.delete(device)
+                store.remove_device(device)
                 continue
             except (PushError, requests.RequestException, ValueError) as e:
                 # Leave last_notified_risk_level unchanged so the next run tries again.
@@ -80,24 +80,13 @@ def run_alert_check(db: Session):
             else:
                 notified = True
                 summary["notified"] += 1
-                device.last_notified_risk_level = risk_level
+                store.set_last_notified(device, risk_level)
         elif not is_risky:
-            device.last_notified_risk_level = None
+            store.set_last_notified(device, None)
 
-        db.add(
-            AlertHistory(
-                device_id=device.id,
-                aqi=round(risk["aqi"]),
-                category_name=risk["category_name"],
-                risk_level=risk_level,
-                dominant_pollutant=risk["dominant_pollutant"],
-                notified=notified,
-            )
-        )
+        store.add_history(device, risk, notified)
 
-    db.query(AlertHistory).filter(AlertHistory.checked_at < utcnow() - HISTORY_RETENTION).delete(
-        synchronize_session=False
-    )
-    db.commit()
+    store.prune_history(utcnow() - HISTORY_RETENTION)
+    store.commit()
     logger.info("Alert check finished", extra={"fields": summary})
     return summary
